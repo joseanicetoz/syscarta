@@ -2,7 +2,7 @@
 
 <img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
 
-# Syscarta
+# syscarta
 
 Shows what is in your computer, and makes a report you can share safely.
 
