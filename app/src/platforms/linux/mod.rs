@@ -7,7 +7,7 @@ use crate::facts::*;
 use crate::scan::{Probe, ProbeContext};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const BACKEND: &str = "Linux procfs, sysfs and sysinfo";
 const DMI: &str = "DMI sysfs";
@@ -93,17 +93,17 @@ fn storage(_: &ProbeContext) -> Facts {
 }
 
 /// `/dev/mapper/home` is a link to `/dev/dm-0`, which the kernel calls `dm-0`.
-/// `/dev/root` does not exist, so the mounted folder is asked instead.
+/// `/dev/root` may be missing, or be a device with a name of its own, so the
+/// numbers of the device and of the mounted folder are passed on as well.
 fn kernel_name(device: &str, mount: &str) -> String {
-    let last = |path: PathBuf| Some(path.file_name()?.to_string_lossy().into_owned());
-    let linked = || fs::canonicalize(device).ok().and_then(last);
-    let asked = || {
-        let id = fs::metadata(mount).ok()?.dev();
-        let major = (id >> 8) & 0xfff | (id >> 32) & !0xfff;
-        let minor = id & 0xff | (id >> 12) & !0xff & 0xffff_ffff;
-        last(fs::canonicalize(format!("{SYS}/dev/block/{major}:{minor}")).ok()?)
-    };
-    linked().or_else(asked).unwrap_or_else(|| device.into())
+    let path = fs::canonicalize(device).unwrap_or_else(|_| device.into());
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let numbers = [
+        fs::metadata(device).map(|m| m.rdev()),
+        fs::metadata(mount).map(|m| m.dev()),
+    ];
+    let numbers: Vec<u64> = numbers.into_iter().flatten().collect();
+    sysfs::kernel_name(Path::new(SYS), &name.to_string_lossy(), &numbers)
 }
 
 fn motherboard(_: &ProbeContext) -> Facts {

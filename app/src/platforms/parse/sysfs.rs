@@ -283,6 +283,36 @@ fn is_drive(dir: &Path, name: &str) -> bool {
         && number(dir.join("size")).is_some_and(|s| s > 0)
 }
 
+/// The kernel's name for a mounted device. A name it does not list, such as
+/// `root` on cloud machines, is looked up by the device numbers instead.
+pub fn kernel_name(sys: &Path, name: &str, numbers: &[u64]) -> String {
+    let block = sys.join("block");
+    let disks = names(&block).unwrap_or_default();
+    let listed: Vec<(String, String)> = disks
+        .iter()
+        .flat_map(|disk| {
+            let dir = block.join(disk);
+            let parts = names(&dir).unwrap_or_default().into_iter();
+            let parts = parts.map(|part| (text(dir.join(&part).join("dev")), part));
+            std::iter::once((text(dir.join("dev")), disk.clone()))
+                .chain(parts)
+                .filter_map(|(number, name)| Some((name, number?)))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if listed.iter().any(|(n, _)| n == name) {
+        return name.to_string();
+    }
+    let numbered = |id: &u64| {
+        let major = (id >> 8) & 0xfff | (id >> 32) & !0xfff;
+        let minor = id & 0xff | (id >> 12) & 0xffff_ff00;
+        let number = format!("{major}:{minor}");
+        listed.iter().find(|(_, n)| *n == number)
+    };
+    let found = numbers.iter().find_map(numbered);
+    found.map_or(name, |(n, _)| n).to_string()
+}
+
 /// The drives that hold a device, looking through encryption and volume groups.
 fn disks_under(block: &Path, all: &[String], device: &str, depth: u8) -> Vec<String> {
     let whole = if all.iter().any(|n| n == device) {
@@ -654,6 +684,27 @@ mod tests {
         assert_eq!(d[0].bus.value().unwrap(), "NVMe");
         assert_eq!(d[0].serial.value().unwrap(), "INVENTED1");
         assert_eq!(mounts(&d[0]), ["/", "/boot/efi"]);
+    }
+
+    #[test]
+    fn a_name_the_kernel_does_not_list_is_found_by_its_number() {
+        let sys = Sys::new(&[
+            ("block/nvme0n1/dev", "259:0"),
+            ("block/nvme0n1/nvme0n1p1/dev", "259:1"),
+            ("block/dm-0/dev", "253:0"),
+            ("block/sda/sda300/dev", "8:300"),
+        ]);
+        let name = |name: &str, numbers: &[u64]| kernel_name(&sys.0, name, numbers);
+        // A number holds the major part above bit 8 and the minor part below
+        // it, with the rest of a large minor part from bit 20.
+        assert_eq!(name("root", &[259 << 8 | 1]), "nvme0n1p1");
+        assert_eq!(name("root", &[42, 253 << 8]), "dm-0");
+        assert_eq!(name("root", &[1 << 20 | 8 << 8 | 44]), "sda300");
+        // A listed name is right already.
+        assert_eq!(name("nvme0n1p1", &[253 << 8]), "nvme0n1p1");
+        assert_eq!(name("dm-0", &[259 << 8]), "dm-0");
+        // Network folders match nothing.
+        assert_eq!(name("server", &[42]), "server");
     }
 
     #[test]
