@@ -1,1 +1,74 @@
-# syscarta
+<img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
+
+# Syscarta
+
+Shows what is in your computer, and makes a report you can share safely.
+
+- **Summary:** processor, memory, graphics, storage, motherboard, network, connected devices and
+  system, on one page. Open a row to see every value and where it was read. Click a value to copy it.
+- **Load now:** processor load and memory in use. Processor temperature too, where the system gives
+  it to ordinary programs. Windows does not, so it is greyed out there.
+- **Share report:** saves a web page, plain text or JSON. The computer name, serial numbers and
+  network addresses are hidden unless you choose to show them, and a preview shows exactly what the
+  other person gets. Device names can contain a person's name, so check the preview first.
+
+It does not need administrator rights, and sends nothing over the network.
+
+## Systems
+
+| | State |
+|---|---|
+| Windows | Works; tried on one Windows 11 laptop |
+| Linux, macOS | Has its own readers. The code passes the compiler's checks for both, but it has not been fully built or run there yet |
+
+## Run
+
+You need [Rust](https://rustup.rs). On Windows you also need the Visual Studio C++ build tools with
+the Windows SDK. From `app/`:
+
+```sh
+cargo run --release                      # this computer
+cargo run --release -- --demo            # invented data
+cargo run --release -- --json out.json   # no window; also --html and --text
+cargo run --release -- --help            # all options
+cargo test
+```
+
+Reports made without a window hide the same details unless you add `--no-redact`. The built program
+is `app/target/release/syscarta` (`syscarta.exe` on Windows).
+
+## Windows installer
+
+Made with [Velopack](https://velopack.io). You need the .NET SDK and its tool, then run
+`package.ps1` in `app/`:
+
+```powershell
+dotnet tool install -g vpk --version 1.2.161
+./package.ps1
+```
+
+`app/target/installer` then holds `Syscarta-win-Setup.exe`, which installs for one person without
+administrator rights, and `Syscarta-win-Portable.zip`, which needs no install. The installer is not
+signed, so Windows may warn about it. The program does not look for updates; to update, run a newer
+installer.
+
+The icon is drawn by `app/assets/icon/make_icon.py`.
+
+## Measured
+
+Release build on one Windows 11 laptop (8-core Intel, NVMe), 1 January 2027:
+
+| | Measured | Target |
+|---|---|---|
+| Full scan | 0.77–0.79 s | 2.5 s |
+| Scan and save a report, no window | 1.0–1.1 s | none |
+| Start until the window shows | 0.06–0.25 s | 0.3 s |
+| Memory with the window open | 105–161 MiB working set, 124–177 MiB private | 80 MiB (missed) |
+
+Start time was measured with the program already in the disk cache; the first start after a reboot
+will be slower.
+
+## License
+
+[MIT](LICENSE). The Barlow fonts have [their own license](app/assets/fonts/OFL.txt). No name or
+trademark check has been done for Syscarta.

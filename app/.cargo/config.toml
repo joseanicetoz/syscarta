@@ -1,0 +1,3 @@
+# Builds Microsoft's C++ files into the program. A new computer lacks them.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
