@@ -24,26 +24,35 @@ pub fn os_facts() -> OsFacts {
     }
 }
 
+/// Every mounted volume, with the device it is on and what kind that is.
+#[cfg(not(target_os = "windows"))]
+pub fn volumes() -> Vec<(String, sysinfo::DiskKind, Volume)> {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let volume = |disk: &sysinfo::Disk| Volume {
+        mount: disk.mount_point().to_string_lossy().into_owned(),
+        file_system: Reading::found(disk.file_system().to_string_lossy().into_owned(), SYSINFO),
+        total_bytes: Reading::found(disk.total_space(), SYSINFO),
+        free_bytes: Reading::found(disk.available_space(), SYSINFO),
+    };
+    let name = |disk: &sysinfo::Disk| disk.name().to_string_lossy().into_owned();
+    let list = disks.list().iter();
+    list.map(|d| (name(d), d.kind(), volume(d))).collect()
+}
+
 /// Groups mounted volumes under the disk that holds them. What the volumes
 /// cannot tell us about the disk itself stays unsupported.
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
 pub fn storage_facts() -> StorageFacts {
     use std::collections::BTreeMap;
-    use sysinfo::{DiskKind, Disks};
+    use sysinfo::DiskKind;
 
     let unread = MissingReason::NotSupported;
     let mut drives: BTreeMap<String, Drive> = BTreeMap::new();
-    for disk in Disks::new_with_refreshed_list().list() {
-        let name = super::parse::linux::whole_disk(&disk.name().to_string_lossy()).to_string();
-        let volume = Volume {
-            mount: disk.mount_point().to_string_lossy().into_owned(),
-            file_system: Reading::found(disk.file_system().to_string_lossy().into_owned(), SYSINFO),
-            total_bytes: Reading::found(disk.total_space(), SYSINFO),
-            free_bytes: Reading::found(disk.available_space(), SYSINFO),
-        };
+    for (device, kind, volume) in volumes() {
+        let name = super::parse::linux::whole_disk(&device).to_string();
         let drive = drives.entry(name.clone()).or_insert_with(|| Drive {
             name: Reading::found(name, SYSINFO),
-            media: match disk.kind() {
+            media: match kind {
                 DiskKind::SSD => Reading::found("SSD".into(), SYSINFO),
                 DiskKind::HDD => Reading::found("Hard drive".into(), SYSINFO),
                 DiskKind::Unknown(_) => Reading::missing(MissingReason::NotPresent, SYSINFO),

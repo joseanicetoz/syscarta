@@ -3,3 +3,4 @@
 pub mod linux;
 pub mod macos;
 pub mod smbios;
+pub mod sysfs;

@@ -21,7 +21,8 @@ It does not need administrator rights, and sends nothing over the network.
 | | State |
 |---|---|
 | Windows | Works; tried on one Windows 11 laptop |
-| Linux, macOS | Has its own readers. The code passes the compiler's checks for both, but it has not been fully built or run there yet |
+| Linux | Builds, passes the tests and runs. Memory slots and the board and system serials need administrator access |
+| macOS | Builds and passes the tests, but nobody has used it yet. Some parts are not read |
 
 ## Run
 
