@@ -54,6 +54,17 @@ administrator rights, and `Syscarta-win-Portable.zip`, which needs no install. T
 signed, so Windows may warn about it. The program does not look for updates; to update, run a newer
 installer.
 
+To make a release, set `version` in `app/Cargo.toml`, commit and push it, then push a tag with the same
+version:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+GitHub runs the tests, builds the installer and puts both files in a draft release. Check the draft,
+then publish it.
+
 The icon is drawn by `app/assets/icon/make_icon.py`.
 
 ## Measured
