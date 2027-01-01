@@ -2,6 +2,8 @@
 
 # Syscarta
 
+[![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
+
 Shows what is in your computer, and makes a report you can share safely.
 
 - **Summary:** processor, memory, graphics, storage, motherboard, network, connected devices and
