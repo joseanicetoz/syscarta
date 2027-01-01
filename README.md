@@ -1,8 +1,8 @@
+[![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
+
 <img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
 
 # Syscarta
-
-[![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
 
 Shows what is in your computer, and makes a report you can share safely.
 
