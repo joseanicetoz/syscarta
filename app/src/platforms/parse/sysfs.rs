@@ -187,10 +187,10 @@ fn display(output: &str, edid: &[u8]) -> Display {
 }
 
 /// The four descriptions in a display's own data block.
-fn edid_blocks(edid: &[u8]) -> impl Iterator<Item = &[u8]> {
+fn edid_blocks(edid: &[u8]) -> impl Iterator<Item = &[u8; 18]> {
     let valid = edid.len() >= 128 && edid.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0]);
     let blocks = if valid { &edid[54..126] } else { &[] };
-    blocks.chunks_exact(18)
+    blocks.as_chunks().0.iter()
 }
 
 fn edid_name(edid: &[u8]) -> Option<String> {
