@@ -1,20 +1,27 @@
+# Tests every pull request on Windows, and Linux and macOS once a week, to save
+# Actions minutes: macOS costs ten times as much as Linux. A merge into main is
+# not tested again, and a release tests all three itself (release.yml). Running
+# this by hand tests all three.
 name: ci
 on:
-  push:
   pull_request:
+  schedule:
+    - cron: '0 21 * * 0'  # Mondays at 7 am Brisbane time
+  workflow_dispatch:
+# A new push to a pull request stops the run of the one before.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
 jobs:
   test-and-check:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
+        os: ${{ github.event_name == 'schedule' && fromJSON('["ubuntu-latest", "macos-latest"]') || github.event_name == 'workflow_dispatch' && fromJSON('["windows-latest", "ubuntu-latest", "macos-latest"]') || fromJSON('["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: app
@@ -23,17 +30,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-          targets: ${{ matrix.target }}
       - name: Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
-      - run: cargo test --all-targets --target ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all-targets
+      - run: cargo build --release
       # Shows what the readers find on a real machine. Private details are hidden.
       - name: Scan this machine
         shell: bash
         run: |
-          ./target/${{ matrix.target }}/release/syscarta --text report.txt
+          ./target/release/syscarta --text report.txt
           cat report.txt
