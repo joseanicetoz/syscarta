@@ -1,7 +1,7 @@
 [![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
 [![release](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml/badge.svg)](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml)
 
-<img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
+<img src="app/assets/icon/icon.png" width="48" height="48" alt="syscarta icon">
 
 # syscarta
 
@@ -51,10 +51,29 @@ dotnet tool install -g vpk --version 1.2.161
 ./package.ps1
 ```
 
-`app/target/installer` then holds `Syscarta-win-Setup.exe`, which installs for one person without
-administrator rights, and `Syscarta-win-Portable.zip`, which needs no install. The installer is not
-signed, so Windows may warn about it. The program does not look for updates; to update, run a newer
+`app/target/installer` then holds:
+
+- `syscarta-win-Setup.exe`, which installs for one person without administrator rights.
+- `syscarta-win.msi`, which asks whether to install for one person or for everyone on the computer.
+  Everyone needs administrator rights.
+- `syscarta-win-Portable.zip`, which needs no install.
+
+The installers are not signed, so Windows may warn about them. The program does not look for updates; to update, run a newer
 installer.
+
+## Linux and macOS downloads
+
+Run `sh package.sh` in `app/` on the system you want the download for. `app/target/installer` then
+holds one file:
+
+- **Linux:** `syscarta-<version>-linux-x86_64.tar.gz`. Unpack it and run `syscarta`. Releases are
+  built on Ubuntu 22.04, so they need a system at least that new (glibc 2.35).
+- **macOS:** `syscarta-<version>-macos.zip`, with one app for Apple Silicon and Intel, for macOS 11
+  or newer. Nobody has tried it on an Intel Mac. The app is not signed with an Apple certificate, so
+  macOS blocks it the first time. To allow it, try to open it once, then choose **Open Anyway** in
+  System Settings, Privacy & Security.
+
+## Releases
 
 To make a release, set `version` in `app/Cargo.toml`, commit and push it, then push a tag with the same
 version:
@@ -64,8 +83,9 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-GitHub runs the tests, builds the installer and puts both files in a draft release. Check the draft,
-then publish it.
+GitHub runs the tests, builds the downloads for all three systems and puts them in a draft release. Check the draft,
+then publish it. The copies that the workflow stored for the release are deleted once the draft has
+them, and after 3 days if it fails. Logs are kept for 7 days, which is a setting of the repository.
 
 The icon is drawn by `app/assets/icon/make_icon.py`.
 
@@ -86,4 +106,4 @@ will be slower.
 ## License
 
 [MIT](LICENSE). The Barlow fonts have [their own license](app/assets/fonts/OFL.txt). No name or
-trademark check has been done for Syscarta.
+trademark check has been done for syscarta.
