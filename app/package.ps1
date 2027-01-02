@@ -34,6 +34,8 @@ Invoke-Step vpk @(
     '--mainExe', 'syscarta.exe',
     '--icon', 'assets\icon\icon.ico',
     '--msi',
+    '--msiDialogBackground', 'assets\icon\msi-background.bmp',
+    '--msiTopBanner', 'assets\icon\msi-banner.bmp',
     '--outputDir', $output
 )
 Get-ChildItem $output | Select-Object Name, Length
