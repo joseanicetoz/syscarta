@@ -1,12 +1,14 @@
 #!/bin/sh
 # Makes the download for the system it runs on, in target/installer:
-# a .tar.gz on Linux, and a zipped app for both kinds of Mac on macOS.
+# an AppImage and a .tar.gz on Linux, and a zipped app for both kinds of Mac on
+# macOS. Linux needs Velopack's tool, the same version as on Windows:
+#   dotnet tool install -g vpk --version 1.2.161
 set -eu
 cd "$(dirname "$0")"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 files=target/installer-files
 output=target/installer
-rm -rf "$files" "$output"
+rm -rf "$files" "$output" target/appimage
 mkdir -p "$files" "$output"
 
 case $(uname -s) in
@@ -17,6 +19,11 @@ Linux)
     cp target/release/syscarta assets/icon/icon.png "$files/$name"
     cp ../LICENSE "$files/$name/LICENSE.txt"
     cp assets/fonts/OFL.txt "$files/$name/Barlow-font-license.txt"
+    vpk --skip-updates pack --packId syscarta --packVersion "$version" \
+        --packTitle syscarta --packAuthors 'Jose Aniceto' --categories 'System;HardwareSettings' \
+        --packDir "$files/$name" --mainExe syscarta --icon assets/icon/icon.png \
+        --outputDir target/appimage
+    mv target/appimage/syscarta.AppImage "$output/$name.AppImage"
     tar -C "$files" -czf "$output/$name.tar.gz" "$name"
     ;;
 Darwin)
