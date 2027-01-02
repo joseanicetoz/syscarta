@@ -93,6 +93,11 @@ pub fn drives(json: &str, source: &str) -> StorageFacts {
         let Some(mount) = text(v, "mount_point") else {
             continue;
         };
+        // A file opened as a disk. macOS keeps several of its own open.
+        let physical = v.get("physical_drive");
+        if physical.and_then(|d| text(d, "protocol")).as_deref() == Some("Disk Image") {
+            continue;
+        }
         // Without a device there is nothing to group by, so it stands alone.
         let device = text(v, "bsd_name").unwrap_or_else(|| mount.clone());
         let disk = whole_disk(&device).to_string();
@@ -211,11 +216,12 @@ mod tests {
             r#"{"SPStorageDataType":[
             {"_name":"Macintosh HD","bsd_name":"disk3s1s1","file_system":"APFS","free_space_in_bytes":400,"size_in_bytes":1000,"mount_point":"/","physical_drive":{"device_name":"Example SSD","medium_type":"ssd","protocol":"Apple Fabric"}},
             {"_name":"Data","bsd_name":"disk3s5","file_system":"APFS","free_space_in_bytes":400,"size_in_bytes":1000,"mount_point":"/System/Volumes/Data","physical_drive":{"device_name":"Example SSD","medium_type":"ssd","protocol":"Apple Fabric"}},
-            {"_name":"Stick","bsd_name":"disk4s1","file_system":"ExFAT","free_space_in_bytes":10,"size_in_bytes":50,"mount_point":"/Volumes/Stick","physical_drive":{"device_name":"Example Stick","protocol":"USB"}}]}"#,
+            {"_name":"Stick","bsd_name":"disk4s1","file_system":"ExFAT","free_space_in_bytes":10,"size_in_bytes":50,"mount_point":"/Volumes/Stick","physical_drive":{"device_name":"Example Stick","protocol":"USB"}},
+            {"_name":"Asset","bsd_name":"disk5s1","file_system":"Case-sensitive APFS","free_space_in_bytes":1,"size_in_bytes":5,"mount_point":"/System/Library/Asset","physical_drive":{"device_name":"Disk Image","protocol":"Disk Image"}}]}"#,
             "s",
         );
         let d = f.drives.value().unwrap();
-        assert_eq!(d.len(), 2);
+        assert_eq!(d.len(), 2, "a disk image is not a drive");
         assert_eq!(d[0].name.value().unwrap(), "Example SSD");
         assert_eq!(d[0].media.value().unwrap(), "SSD");
         let volumes = d[0].volumes.value().unwrap();
