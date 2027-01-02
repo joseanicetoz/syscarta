@@ -1,38 +1,30 @@
 //! Linux: procfs, sysfs and the firmware table, as a normal user.
 
-use super::common::{os_facts, probe, storage_facts, SYSINFO};
+use super::common::{os_facts, SYSINFO};
+use super::parse::sysfs::{self, read};
 use super::parse::{linux as parse, smbios};
 use crate::facts::*;
 use crate::scan::{Probe, ProbeContext};
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 pub const BACKEND: &str = "Linux procfs, sysfs and sysinfo";
 const DMI: &str = "DMI sysfs";
 const NET: &str = "net sysfs";
-const DRM: &str = "DRM sysfs";
+const SYS: &str = "/sys";
 
-pub fn probes() -> Vec<Box<dyn Probe>> {
+pub fn probes() -> Vec<Probe> {
     vec![
-        probe(SectionId::Cpu, cpu),
-        probe(SectionId::Memory, memory),
-        probe(SectionId::Graphics, graphics),
-        probe(SectionId::Storage, |_| Facts::Storage(storage_facts())),
-        probe(SectionId::Motherboard, motherboard),
-        probe(SectionId::Network, network),
-        probe(SectionId::Devices, devices),
-        probe(SectionId::Os, |_| Facts::Os(os_facts())),
+        Probe::new(SectionId::Cpu, cpu),
+        Probe::new(SectionId::Memory, memory),
+        Probe::new(SectionId::Graphics, graphics),
+        Probe::new(SectionId::Storage, storage),
+        Probe::new(SectionId::Motherboard, motherboard),
+        Probe::new(SectionId::Network, network),
+        Probe::new(SectionId::Devices, devices),
+        Probe::new(SectionId::Os, |_| Facts::Os(os_facts())),
     ]
-}
-
-fn read(path: &Path, source: &str) -> Reading<String> {
-    match fs::read_to_string(path) {
-        Ok(text) => Reading::from_option(
-            Some(text.trim().to_string()).filter(|t| !t.is_empty()),
-            source,
-        ),
-        Err(e) => unread(&e, source),
-    }
 }
 
 fn unread<T>(error: &std::io::Error, source: &str) -> Reading<T> {
@@ -42,7 +34,14 @@ fn unread<T>(error: &std::io::Error, source: &str) -> Reading<T> {
 fn cpu(_: &ProbeContext) -> Facts {
     const SOURCE: &str = "/proc/cpuinfo";
     Facts::Cpu(match fs::read_to_string(SOURCE) {
-        Ok(text) => parse::cpuinfo(&text, SOURCE),
+        Ok(text) => {
+            let (base_hz, max_hz) = sysfs::clocks(Path::new(SYS));
+            CpuFacts {
+                base_hz,
+                max_hz,
+                ..parse::cpuinfo(&text, SOURCE)
+            }
+        }
         Err(e) => CpuFacts::all_missing(parse::io_reason(e.kind()), SOURCE),
     })
 }
@@ -67,37 +66,52 @@ fn memory(_: &ProbeContext) -> Facts {
     })
 }
 
+/// A list of product names that most systems install. Empty without one.
+fn product_names(file: &str) -> String {
+    ["/usr/share/hwdata", "/usr/share/misc"]
+        .iter()
+        .find_map(|dir| fs::read(Path::new(dir).join(file)).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default()
+}
+
 fn graphics(_: &ProbeContext) -> Facts {
-    let mut adapters = Vec::new();
-    let entries = match fs::read_dir("/sys/class/drm") {
-        Ok(entries) => entries,
-        Err(e) => return Facts::all_missing(SectionId::Graphics, parse::io_reason(e.kind()), DRM),
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let device = entry.path().join("device");
-        if !name.starts_with("card") || name.contains('-') || !device.exists() {
-            continue;
+    let names = product_names("pci.ids");
+    Facts::Graphics(sysfs::graphics(Path::new(SYS), &names))
+}
+
+fn storage(_: &ProbeContext) -> Facts {
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mounted = disks.list().iter().map(|disk| {
+        let mount = disk.mount_point().to_string_lossy().into_owned();
+        let file_system = disk.file_system().to_string_lossy().into_owned();
+        sysfs::Mounted {
+            device: kernel_name(&disk.name().to_string_lossy(), &mount),
+            volume: Volume {
+                mount,
+                file_system: Reading::found(file_system, SYSINFO),
+                total_bytes: Reading::found(disk.total_space(), SYSINFO),
+                free_bytes: Reading::found(disk.available_space(), SYSINFO),
+            },
         }
-        let id = |file: &str| {
-            let text = read(&device.join(file), DRM);
-            text.value().map(|v| v.trim_start_matches("0x").to_string())
-        };
-        let pci = id("vendor").zip(id("device"));
-        let driver = fs::read_link(device.join("driver")).ok();
-        adapters.push(Adapter {
-            name: Reading::from_option(pci.map(|(v, d)| format!("PCI device {v}:{d}")), DRM),
-            vram_bytes: Reading::missing(MissingReason::NotSupported, DRM),
-            driver: Reading::from_option(
-                driver.and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())),
-                DRM,
-            ),
-        });
-    }
-    Facts::Graphics(GraphicsFacts {
-        adapters: Reading::found(adapters, DRM),
-        displays: Reading::missing(MissingReason::NotSupported, DRM),
-    })
+    });
+    let mounted = mounted.collect();
+    let udev = |device: &str| fs::read_to_string(format!("/run/udev/data/b{device}")).ok();
+    Facts::Storage(sysfs::drives(Path::new(SYS), mounted, &udev))
+}
+
+/// `/dev/mapper/home` is a link to `/dev/dm-0`, which the kernel calls `dm-0`.
+/// `/dev/root` may be missing, or be a device with a name of its own, so the
+/// numbers of the device and of the mounted folder are passed on as well.
+fn kernel_name(device: &str, mount: &str) -> String {
+    let path = fs::canonicalize(device).unwrap_or_else(|_| device.into());
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    let numbers = [
+        fs::metadata(device).map(|m| m.rdev()),
+        fs::metadata(mount).map(|m| m.dev()),
+    ];
+    let numbers: Vec<u64> = numbers.into_iter().flatten().collect();
+    sysfs::kernel_name(Path::new(SYS), &name.to_string_lossy(), &numbers)
 }
 
 fn motherboard(_: &ProbeContext) -> Facts {
@@ -167,6 +181,6 @@ fn devices(_: &ProbeContext) -> Facts {
             Ok(text) => Reading::found(parse::sound_cards(&text), CARDS),
             Err(e) => unread(&e, CARDS),
         },
-        usb: Reading::missing(MissingReason::NotSupported, "USB sysfs"),
+        usb: sysfs::usb(Path::new(SYS), &product_names("usb.ids")),
     })
 }

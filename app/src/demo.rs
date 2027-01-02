@@ -4,7 +4,7 @@
 use crate::facts::MissingReason::{AccessDenied, NotPresent};
 use crate::facts::*;
 use crate::model::PlatformInfo;
-use crate::scan::{FnProbe, KnownNames, Probe, ProbeContext, ScanSource};
+use crate::scan::{KnownNames, Probe, ScanSource};
 
 /// Marks a report as invented.
 pub const BACKEND: &str = "Demo data";
@@ -31,10 +31,10 @@ pub fn source() -> ScanSource {
     }
 }
 
-pub fn demo_probes() -> Vec<Box<dyn Probe>> {
+pub fn demo_probes() -> Vec<Probe> {
     SectionId::ALL
         .into_iter()
-        .map(|id| Box::new(FnProbe(id, move |_: &ProbeContext| facts(id))) as Box<dyn Probe>)
+        .map(|id| Probe::new(id, move |_| facts(id)))
         .collect()
 }
 

@@ -1,6 +1,6 @@
 //! macOS: sysctl and system_profiler, as a normal user.
 
-use super::common::{command, os_facts, probe, storage_facts};
+use super::common::{command, os_facts};
 use super::parse::macos as parse;
 use crate::facts::*;
 use crate::scan::{Probe, ProbeContext};
@@ -9,24 +9,24 @@ use std::str::FromStr;
 pub const BACKEND: &str = "macOS sysctl and system_profiler";
 const PROFILER: &str = "system_profiler";
 
-pub fn probes() -> Vec<Box<dyn Probe>> {
+pub fn probes() -> Vec<Probe> {
     let unread = |id| match id {
-        SectionId::Network => probe(id, |_| {
+        SectionId::Network => Probe::new(id, |_| {
             Facts::all_missing(SectionId::Network, MissingReason::NotSupported, BACKEND)
         }),
-        _ => probe(id, |_| {
+        _ => Probe::new(id, |_| {
             Facts::all_missing(SectionId::Devices, MissingReason::NotSupported, BACKEND)
         }),
     };
     vec![
-        probe(SectionId::Cpu, cpu),
-        probe(SectionId::Memory, memory),
-        probe(SectionId::Graphics, graphics),
-        probe(SectionId::Storage, |_| Facts::Storage(storage_facts())),
-        probe(SectionId::Motherboard, motherboard),
+        Probe::new(SectionId::Cpu, cpu),
+        Probe::new(SectionId::Memory, memory),
+        Probe::new(SectionId::Graphics, graphics),
+        Probe::new(SectionId::Storage, storage),
+        Probe::new(SectionId::Motherboard, motherboard),
         unread(SectionId::Network),
         unread(SectionId::Devices),
-        probe(SectionId::Os, |_| Facts::Os(os_facts())),
+        Probe::new(SectionId::Os, |_| Facts::Os(os_facts())),
     ]
 }
 
@@ -85,6 +85,15 @@ fn graphics(ctx: &ProbeContext) -> Facts {
         Err(e) => GraphicsFacts {
             adapters: missing(e.clone(), PROFILER),
             displays: missing(e, PROFILER),
+        },
+    })
+}
+
+fn storage(ctx: &ProbeContext) -> Facts {
+    Facts::Storage(match profiler("SPStorageDataType", ctx) {
+        Ok(text) => parse::drives(&text, PROFILER),
+        Err(e) => StorageFacts {
+            drives: missing(e, PROFILER),
         },
     })
 }

@@ -566,10 +566,15 @@ fn storage(f: &StorageFacts) -> Section {
             items.push(volume);
         }
     }
-    let total: u64 = drives.iter().filter_map(|d| d.size_bytes.value()).sum();
-    let headline = match drives.len() {
-        0 => "No drives found".into(),
-        _ if total == 0 => plural(drives.len(), "drive", "drives"),
+    // A storage pool is listed without a size, and is not one more drive.
+    let sizes: Vec<u64> = drives
+        .iter()
+        .filter_map(|d| d.size_bytes.value().copied())
+        .collect();
+    let total: u64 = sizes.iter().sum();
+    let headline = match sizes.len() {
+        _ if drives.is_empty() => "No drives found".into(),
+        0 => plural(drives.len(), "drive", "drives"),
         1 => format!("{} drive", drive_size(total)),
         n => format!("{} across {n} drives", drive_size(total)),
     };
@@ -928,6 +933,21 @@ mod tests {
         assert_eq!(volume.parent.as_deref(), Some("drive-0"));
         assert_eq!(volume.amount("free"), Some(760_000_000_000.0));
         assert_eq!(s.completeness, Completeness::Complete);
+    }
+
+    #[test]
+    fn a_storage_pool_is_not_counted_as_a_drive() {
+        let mut pool = drive();
+        pool.size_bytes = Reading::missing(NotPresent, "t");
+        let headline = |drives| {
+            let drives = Reading::found(drives, "t");
+            section(&Facts::Storage(StorageFacts { drives })).headline
+        };
+        assert_eq!(
+            headline(vec![drive(), drive(), pool.clone()]),
+            "4 TB across 2 drives"
+        );
+        assert_eq!(headline(vec![pool]), "1 drive", "no sizes at all");
     }
 
     #[test]

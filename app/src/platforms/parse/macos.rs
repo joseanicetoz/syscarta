@@ -77,6 +77,87 @@ pub fn displays(json: &str, source: &str) -> GraphicsFacts {
     }
 }
 
+/// Groups volumes by the disk that holds them, and by nothing else: on a Mac
+/// a volume's name says nothing about its disk.
+pub fn drives(json: &str, source: &str) -> StorageFacts {
+    let list = match entries(json, "SPStorageDataType") {
+        Ok(list) => list,
+        Err(e) => {
+            return StorageFacts {
+                drives: Reading::failed(source, e),
+            }
+        }
+    };
+    let mut found: Vec<(String, Drive)> = Vec::new();
+    for v in &list {
+        let Some(mount) = text(v, "mount_point") else {
+            continue;
+        };
+        // A file opened as a disk. macOS keeps several of its own open.
+        let physical = v.get("physical_drive");
+        if physical.and_then(|d| text(d, "protocol")).as_deref() == Some("Disk Image") {
+            continue;
+        }
+        // Without a device there is nothing to group by, so it stands alone.
+        let device = text(v, "bsd_name").unwrap_or_else(|| mount.clone());
+        let disk = whole_disk(&device).to_string();
+        let at = found.iter().position(|(d, _)| *d == disk);
+        let at = at.unwrap_or_else(|| {
+            found.push((disk.clone(), drive(v, &disk, source)));
+            found.len() - 1
+        });
+        let Reading::Found { value: volumes, .. } = &mut found[at].1.volumes else {
+            continue;
+        };
+        let file_system = text(v, "file_system");
+        // APFS volumes on one disk share its space, so it is listed once.
+        let apfs = |name: Option<&String>| name.is_some_and(|n| n.contains("APFS"));
+        let shared = volumes
+            .iter_mut()
+            .find(|o| apfs(file_system.as_ref()) && apfs(o.file_system.value()));
+        if let Some(shared) = shared {
+            shared.mount += ", ";
+            shared.mount += &mount;
+            continue;
+        }
+        let bytes = |key: &str| Reading::from_option(v.get(key).and_then(Value::as_u64), source);
+        volumes.push(Volume {
+            mount,
+            file_system: Reading::from_option(file_system, source),
+            total_bytes: bytes("size_in_bytes"),
+            free_bytes: bytes("free_space_in_bytes"),
+        });
+    }
+    StorageFacts {
+        drives: Reading::found(found.into_iter().map(|(_, d)| d).collect(), source),
+    }
+}
+
+fn drive(volume: &Value, disk: &str, source: &str) -> Drive {
+    let about = |key: &str| text(volume.get("physical_drive")?, key);
+    let media = about("medium_type").and_then(|m| match m.as_str() {
+        "ssd" => Some("SSD".to_string()),
+        "rotational" => Some("Hard drive".to_string()),
+        _ => None,
+    });
+    Drive {
+        name: Reading::found(about("device_name").unwrap_or_else(|| disk.into()), source),
+        bus: Reading::from_option(about("protocol"), source),
+        media: Reading::from_option(media, source),
+        volumes: Reading::found(Vec::new(), source),
+        ..Drive::all_missing(MissingReason::NotSupported, source)
+    }
+}
+
+/// `disk3s1s1` is part of `disk3`.
+fn whole_disk(device: &str) -> &str {
+    let Some(rest) = device.strip_prefix("disk") else {
+        return device;
+    };
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    &device[..4 + digits]
+}
+
 /// `8 GB` or `1536 MB`.
 fn size(raw: &str) -> Option<u64> {
     let (amount, unit) = raw.split_once(' ')?;
@@ -130,7 +211,30 @@ mod tests {
     }
 
     #[test]
+    fn volumes_belong_to_their_disk_and_share_its_space() {
+        let f = drives(
+            r#"{"SPStorageDataType":[
+            {"_name":"Macintosh HD","bsd_name":"disk3s1s1","file_system":"APFS","free_space_in_bytes":400,"size_in_bytes":1000,"mount_point":"/","physical_drive":{"device_name":"Example SSD","medium_type":"ssd","protocol":"Apple Fabric"}},
+            {"_name":"Data","bsd_name":"disk3s5","file_system":"APFS","free_space_in_bytes":400,"size_in_bytes":1000,"mount_point":"/System/Volumes/Data","physical_drive":{"device_name":"Example SSD","medium_type":"ssd","protocol":"Apple Fabric"}},
+            {"_name":"Stick","bsd_name":"disk4s1","file_system":"ExFAT","free_space_in_bytes":10,"size_in_bytes":50,"mount_point":"/Volumes/Stick","physical_drive":{"device_name":"Example Stick","protocol":"USB"}},
+            {"_name":"Asset","bsd_name":"disk5s1","file_system":"Case-sensitive APFS","free_space_in_bytes":1,"size_in_bytes":5,"mount_point":"/System/Library/Asset","physical_drive":{"device_name":"Disk Image","protocol":"Disk Image"}}]}"#,
+            "s",
+        );
+        let d = f.drives.value().unwrap();
+        assert_eq!(d.len(), 2, "a disk image is not a drive");
+        assert_eq!(d[0].name.value().unwrap(), "Example SSD");
+        assert_eq!(d[0].media.value().unwrap(), "SSD");
+        let volumes = d[0].volumes.value().unwrap();
+        assert_eq!(volumes.len(), 1);
+        assert_eq!(volumes[0].mount, "/, /System/Volumes/Data");
+        assert_eq!(volumes[0].free_bytes.value(), Some(&400));
+        assert_eq!(d[1].bus.value().unwrap(), "USB");
+        assert_eq!(d[1].volumes.value().unwrap()[0].mount, "/Volumes/Stick");
+    }
+
+    #[test]
     fn malformed_json_is_a_failure() {
+        assert_eq!(drives("{}", "s").drives.reason(), Some(Failed));
         assert_eq!(hardware("{", "s").product.reason(), Some(Failed));
         assert_eq!(displays("[]", "s").adapters.reason(), Some(Failed));
     }

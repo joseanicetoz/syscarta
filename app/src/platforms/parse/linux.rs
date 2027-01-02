@@ -73,27 +73,6 @@ pub fn sound_cards(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `/dev/nvme0n1p2` is part of `/dev/nvme0n1`.
-pub fn whole_disk(device: &str) -> &str {
-    let Some(name) = device.strip_prefix("/dev/") else {
-        return device;
-    };
-    let digits = |s: &str| s.chars().take_while(char::is_ascii_digit).count();
-    let keep = if let Some(rest) = name.strip_prefix("disk") {
-        4 + digits(rest)
-    } else if name.starts_with("nvme") || name.starts_with("mmcblk") {
-        name.rfind('p').filter(|at| *at > 0).unwrap_or(name.len())
-    } else if ["sd", "hd", "vd", "xvd"]
-        .iter()
-        .any(|p| name.starts_with(p))
-    {
-        name.trim_end_matches(|c: char| c.is_ascii_digit()).len()
-    } else {
-        name.len()
-    };
-    &device[..5 + keep]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,19 +119,5 @@ mod tests {
     fn sound_cards_use_their_readable_name() {
         let text = " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0xf7\n 1 [Mic            ]: USB-Audio - Example Mic\n                      long\n";
         assert_eq!(sound_cards(text), ["HDA Intel PCH", "Example Mic"]);
-    }
-
-    #[test]
-    fn partitions_belong_to_their_disk() {
-        for (part, disk) in [
-            ("/dev/nvme0n1p2", "/dev/nvme0n1"),
-            ("/dev/sda1", "/dev/sda"),
-            ("/dev/mmcblk0p1", "/dev/mmcblk0"),
-            ("/dev/disk3s1s1", "/dev/disk3"),
-            ("/dev/mapper/vg-root1", "/dev/mapper/vg-root1"),
-            ("overlay", "overlay"),
-        ] {
-            assert_eq!(whole_disk(part), disk);
-        }
     }
 }

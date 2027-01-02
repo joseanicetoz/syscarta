@@ -15,35 +15,29 @@ use std::time::{Duration, Instant};
 
 pub struct ProbeContext {
     pub deadline: Instant,
-    pub cancelled: Arc<AtomicBool>,
 }
 
 impl ProbeContext {
-    pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
-    }
-
     pub fn time_left(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
     }
 }
 
 /// Reads the facts for one section, on a worker thread.
-pub trait Probe: Send {
-    fn id(&self) -> SectionId;
-    fn collect(&self, ctx: &ProbeContext) -> Facts;
+pub struct Probe {
+    pub id: SectionId,
+    pub collect: Box<dyn FnOnce(&ProbeContext) -> Facts + Send>,
 }
 
-/// A probe made from a plain function.
-pub struct FnProbe<F>(pub SectionId, pub F);
-
-impl<F: Fn(&ProbeContext) -> Facts + Send> Probe for FnProbe<F> {
-    fn id(&self) -> SectionId {
-        self.0
-    }
-
-    fn collect(&self, ctx: &ProbeContext) -> Facts {
-        (self.1)(ctx)
+impl Probe {
+    pub fn new(
+        id: SectionId,
+        collect: impl FnOnce(&ProbeContext) -> Facts + Send + 'static,
+    ) -> Self {
+        Self {
+            id,
+            collect: Box::new(collect),
+        }
     }
 }
 
@@ -63,7 +57,7 @@ pub struct KnownNames {
 
 /// Where a scan gets its facts: this computer, or invented ones.
 pub struct ScanSource {
-    pub probes: Vec<Box<dyn Probe>>,
+    pub probes: Vec<Probe>,
     pub load: OpenLoad,
     pub platform: PlatformInfo,
     pub names: KnownNames,
@@ -183,7 +177,7 @@ pub fn start(
 /// Scans and waits for the whole report.
 pub fn run_blocking(source: ScanSource, deadline: Duration) -> InventoryReport {
     let mut report = None;
-    coordinate(source, deadline, &Arc::default(), |event| {
+    coordinate(source, deadline, &AtomicBool::new(false), |event| {
         if let ScanEvent::Finished(finished) = event {
             report = Some(finished);
         }
@@ -201,7 +195,7 @@ struct Running {
 fn coordinate(
     source: ScanSource,
     limit: Duration,
-    cancelled: &Arc<AtomicBool>,
+    cancelled: &AtomicBool,
     mut emit: impl FnMut(ScanEvent) -> bool,
 ) {
     let mut emit = |event| !cancelled.load(Ordering::Relaxed) && emit(event);
@@ -221,14 +215,10 @@ fn coordinate(
             };
             let deadline = Instant::now() + limit;
             running.push(Running {
-                id: probe.id(),
+                id: probe.id,
                 deadline,
             });
-            let ctx = ProbeContext {
-                deadline,
-                cancelled: cancelled.clone(),
-            };
-            run(probe, ctx, done.clone());
+            run(probe, ProbeContext { deadline }, done.clone());
         }
 
         let mut finished = Vec::new();
@@ -282,10 +272,10 @@ fn unread(id: SectionId, reason: MissingReason) -> Facts {
     Facts::all_missing(id, reason, platforms::backend_name())
 }
 
-fn run(probe: Box<dyn Probe>, ctx: ProbeContext, done: Sender<(SectionId, Facts)>) {
+fn run(probe: Probe, ctx: ProbeContext, done: Sender<(SectionId, Facts)>) {
     thread::spawn(move || {
-        let id = probe.id();
-        let facts = catch_unwind(AssertUnwindSafe(|| probe.collect(&ctx)))
+        let id = probe.id;
+        let facts = catch_unwind(AssertUnwindSafe(|| (probe.collect)(&ctx)))
             .unwrap_or_else(|_| unread(id, MissingReason::Failed));
         // Fails only when the scan is over and nobody wants the answer.
         let _ = done.send((id, facts));
@@ -320,7 +310,6 @@ fn report(
         platform,
         identity: crate::model::Identity {
             hostname,
-            machine_id: None,
             usernames: names.users,
         },
         sections,
@@ -342,7 +331,7 @@ mod tests {
 
     const DEADLINE: Duration = Duration::from_millis(200);
 
-    fn source(probes: Vec<Box<dyn Probe>>) -> ScanSource {
+    fn source(probes: Vec<Probe>) -> ScanSource {
         ScanSource {
             probes,
             // Real sensors can be slow to start on a busy computer.
@@ -353,15 +342,15 @@ mod tests {
         }
     }
 
-    fn good(id: SectionId, delay_ms: u64) -> Box<dyn Probe> {
-        Box::new(FnProbe(id, move |_: &ProbeContext| {
+    fn good(id: SectionId, delay_ms: u64) -> Probe {
+        Probe::new(id, move |_| {
             sleep(Duration::from_millis(delay_ms));
             // Nothing missing for a reason, so the section is complete.
             Facts::all_missing(id, MissingReason::NotPresent, "test")
-        }))
+        })
     }
 
-    fn hung(id: SectionId) -> Box<dyn Probe> {
+    fn hung(id: SectionId) -> Probe {
         good(id, 3000)
     }
 
@@ -415,9 +404,7 @@ mod tests {
 
     #[test]
     fn a_panicking_probe_becomes_failed() {
-        let bad: Box<dyn Probe> = Box::new(FnProbe(SectionId::Cpu, |_: &ProbeContext| {
-            panic!("on purpose, for a test")
-        }));
+        let bad = Probe::new(SectionId::Cpu, |_| panic!("on purpose, for a test"));
         let r = report(events(&start(source(vec![bad]), DEADLINE, || {})));
         assert_eq!(r.sections[0].gaps, ["Processor could not be read."]);
     }
@@ -496,9 +483,7 @@ mod tests {
 
     #[test]
     fn the_computer_name_is_known_even_if_the_system_section_fails() {
-        let bad: Box<dyn Probe> = Box::new(FnProbe(SectionId::Os, |_: &ProbeContext| {
-            panic!("broken on purpose")
-        }));
+        let bad = Probe::new(SectionId::Os, |_| panic!("broken on purpose"));
         let source = ScanSource {
             names: KnownNames {
                 computer: Some("WORKSHOP-PC".into()),

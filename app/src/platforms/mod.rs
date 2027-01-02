@@ -20,7 +20,7 @@ use crate::scan::Probe;
 pub use common::{known_names, LoadSampler};
 
 /// One probe for each section.
-pub fn probes() -> Vec<Box<dyn Probe>> {
+pub fn probes() -> Vec<Probe> {
     current::probes()
 }
 

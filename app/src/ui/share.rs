@@ -222,7 +222,9 @@ fn options(ui: &mut Ui, state: &mut ShareState, report: &InventoryReport) -> Opt
                     lines.push("None in this report".to_string());
                 }
                 for (_, value) in found {
-                    let stand_in = hidden.iter().find(|h| h.original == *value);
+                    let stand_in = hidden
+                        .iter()
+                        .find(|h| h.original.eq_ignore_ascii_case(value));
                     lines.push(match stand_in {
                         Some(h) => format!("{value} becomes {}", h.replacement),
                         None => format!("{value} will be visible"),

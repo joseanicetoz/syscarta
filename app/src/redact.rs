@@ -100,9 +100,6 @@ pub fn private_values(report: &InventoryReport) -> Vec<(Sensitivity, String)> {
         }
     };
     add(Sensitivity::ComputerName, &report.identity.hostname);
-    if let Some(id) = &report.identity.machine_id {
-        add(Sensitivity::AlwaysHidden, id);
-    }
     for user in &report.identity.usernames {
         add(Sensitivity::AlwaysHidden, user);
     }
@@ -141,9 +138,6 @@ pub fn redacted(
     let mut copy = report.clone();
     copy.identity.usernames.clear();
     scrubber.scrub(&mut copy.identity.hostname);
-    if let Some(id) = &mut copy.identity.machine_id {
-        scrubber.scrub(id);
-    }
     // Private values also turn up inside ordinary ones, such as a device
     // named after the computer, so every text that came from outside is read.
     for section in &mut copy.sections {
