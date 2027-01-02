@@ -43,7 +43,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: cargo test --locked --all-targets
       # The same version as the crate in Cargo.toml.
-      - if: runner.os == 'Windows'
+      - if: runner.os != 'macOS'
         run: dotnet tool install -g vpk --version 1.2.161
       - if: runner.os == 'Windows'
         run: ./package.ps1
@@ -73,12 +73,20 @@ jobs:
           }
           try_msi "$mine" ALLUSERS=2 MSIINSTALLPERUSER=1
           try_msi "$everyone" ALLUSERS=1
-      - name: Try the Linux download
+      - name: Try the Linux downloads
         if: runner.os == 'Linux'
         shell: bash
         run: |
           mkdir target/try && tar -C target/try -xzf target/installer/*.tar.gz
           target/try/*/syscarta --text report.txt && cat report.txt
+          cd target/installer
+          chmod +x ./*.AppImage
+          export APPIMAGE_EXTRACT_AND_RUN=1  # this machine has no FUSE
+          ./*.AppImage --text ../try/appimage.txt && test -s ../try/appimage.txt
+          # The window stays open until it is stopped, which timeout says with 124.
+          sudo apt-get install -y xvfb libgl1-mesa-dri libegl1
+          code=0; timeout 15 xvfb-run -a ./*.AppImage --demo || code=$?
+          test $code = 124
       - name: Try the macOS download
         if: runner.os == 'macOS'
         shell: bash
@@ -97,6 +105,7 @@ jobs:
             app/target/installer/syscarta-win-Setup.exe
             app/target/installer/syscarta-win.msi
             app/target/installer/syscarta-win-Portable.zip
+            app/target/installer/syscarta-*-linux-*.AppImage
             app/target/installer/syscarta-*-linux-*.tar.gz
             app/target/installer/syscarta-*-macos.zip
 

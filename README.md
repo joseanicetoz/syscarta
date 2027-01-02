@@ -63,11 +63,13 @@ installer.
 
 ## Linux and macOS downloads
 
-Run `sh package.sh` in `app/` on the system you want the download for. `app/target/installer` then
-holds one file:
+Run `sh package.sh` in `app/` on the system you want the download for. Linux also needs the `vpk`
+tool from above. `app/target/installer` then holds:
 
-- **Linux:** `syscarta-<version>-linux-x86_64.tar.gz`. Unpack it and run `syscarta`. Releases are
-  built on Ubuntu 22.04, so they need a system at least that new (glibc 2.35).
+- **Linux:** `syscarta-<version>-linux-x86_64.AppImage`, one file that needs no install. Allow it to
+  run (`chmod +x`, or in the file's properties), then open it. If it says that FUSE is missing, start
+  it with `--appimage-extract-and-run`. There is also a `.tar.gz` to unpack. Releases are built on
+  Ubuntu 22.04, so they need a system at least that new (glibc 2.35).
 - **macOS:** `syscarta-<version>-macos.zip`, with one app for Apple Silicon and Intel, for macOS 11
   or newer. Nobody has tried it on an Intel Mac. The app is not signed with an Apple certificate, so
   macOS blocks it the first time. To allow it, try to open it once, then choose **Open Anyway** in
