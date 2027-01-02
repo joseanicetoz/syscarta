@@ -1,14 +1,27 @@
-# Pushing a version tag such as v0.1.0 builds the Windows installer and puts it
-# in a draft release. Nobody else sees the draft until it is published by hand.
+# Pushing a version tag such as v0.1.0 builds the downloads for Windows, Linux
+# and macOS and puts them in a draft release. Nobody else sees the draft until
+# it is published by hand. A pull request that changes how they are made builds
+# them too, without a release.
 name: release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml', 'app/package.*']
 permissions:
-  contents: write
+  contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          # The oldest one offered, because the program needs a system library
+          # at least as new as the one it was built with.
+          - os: ubuntu-22.04
+          - os: macos-latest
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         shell: pwsh
@@ -18,23 +31,65 @@ jobs:
         with:
           persist-credentials: false
       - name: Check that the tag matches Cargo.toml
+        if: github.ref_type == 'tag'
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           if ($env:GITHUB_REF_NAME -cne "v$version") {
             throw "The tag is $env:GITHUB_REF_NAME but Cargo.toml says $version"
           }
       - uses: dtolnay/rust-toolchain@stable
+      - name: Linux native dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: cargo test --locked --all-targets
       # The same version as the crate in Cargo.toml.
-      - run: dotnet tool install -g vpk --version 1.2.161
-      - run: ./package.ps1
+      - if: runner.os == 'Windows'
+        run: dotnet tool install -g vpk --version 1.2.161
+      - if: runner.os == 'Windows'
+        run: ./package.ps1
+      - if: runner.os != 'Windows'
+        run: sh package.sh
+      # Unpacked the way a person would get it. Private details are hidden.
+      - name: Try the Linux download
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir target/try && tar -C target/try -xzf target/installer/*.tar.gz
+          target/try/*/syscarta --text report.txt && cat report.txt
+      - name: Try the macOS download
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          ditto -x -k target/installer/*.zip target/try
+          codesign --verify --strict target/try/Syscarta.app
+          lipo -archs target/try/Syscarta.app/Contents/MacOS/syscarta
+          target/try/Syscarta.app/Contents/MacOS/syscarta --text report.txt && cat report.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            app/target/installer/Syscarta-win-Setup.exe
+            app/target/installer/Syscarta-win-Portable.zip
+            app/target/installer/syscarta-*-linux-*.tar.gz
+            app/target/installer/syscarta-*-macos.zip
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create $env:GITHUB_REF_NAME
-          target/installer/Syscarta-win-Setup.exe
-          target/installer/Syscarta-win-Portable.zip
-          --repo $env:GITHUB_REPOSITORY
+          gh release create "$GITHUB_REF_NAME" files/*
+          --repo "$GITHUB_REPOSITORY"
           --draft --verify-tag --generate-notes
-          --title "Syscarta $env:GITHUB_REF_NAME"
+          --title "Syscarta $GITHUB_REF_NAME"
