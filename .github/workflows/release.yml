@@ -71,7 +71,8 @@ jobs:
           path: |
             app/target/installer/Syscarta-win-Setup.exe
             app/target/installer/Syscarta-win-Portable.zip
-            app/target/installer/syscarta-*
+            app/target/installer/syscarta-*-linux-*.tar.gz
+            app/target/installer/syscarta-*-macos.zip
 
   release:
     if: github.ref_type == 'tag'
