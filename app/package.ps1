@@ -25,14 +25,15 @@ $output = 'target\installer'
 if (Test-Path $output) { Remove-Item $output -Recurse -Force }
 Invoke-Step vpk @(
     '--skip-updates', 'pack',
-    '--packId', 'Syscarta',
+    '--packId', 'syscarta',
     '--packVersion', $version,
     '--runtime', 'win-x64',
-    '--packTitle', 'Syscarta',
+    '--packTitle', 'syscarta',
     '--packAuthors', 'Jose Aniceto',
     '--packDir', $files,
     '--mainExe', 'syscarta.exe',
     '--icon', 'assets\icon\icon.ico',
+    '--msi',
     '--outputDir', $output
 )
 Get-ChildItem $output | Select-Object Name, Length

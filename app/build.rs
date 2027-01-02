@@ -9,8 +9,8 @@ fn main() {
     }
     winresource::WindowsResource::new()
         .set_icon("assets/icon/icon.ico")
-        .set("ProductName", "Syscarta")
-        .set("FileDescription", "Syscarta")
+        .set("ProductName", "syscarta")
+        .set("FileDescription", "syscarta")
         .compile()
         .expect("the icon could not be added; the Windows SDK is needed");
 }

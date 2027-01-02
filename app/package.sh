@@ -23,7 +23,7 @@ Darwin)
     export MACOSX_DEPLOYMENT_TARGET=11.0
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
     cargo build --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin
-    contents="$files/Syscarta.app/Contents"
+    contents="$files/syscarta.app/Contents"
     mkdir -p "$contents/MacOS" "$contents/Resources"
     lipo -create -output "$contents/MacOS/syscarta" \
         target/aarch64-apple-darwin/release/syscarta target/x86_64-apple-darwin/release/syscarta
@@ -38,7 +38,7 @@ Darwin)
     <key>CFBundleExecutable</key><string>syscarta</string>
     <key>CFBundleIconFile</key><string>icon</string>
     <key>CFBundleIdentifier</key><string>io.github.joseanicetoz.syscarta</string>
-    <key>CFBundleName</key><string>Syscarta</string>
+    <key>CFBundleName</key><string>syscarta</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
@@ -49,9 +49,9 @@ Darwin)
 EOF
     plutil -lint "$contents/Info.plist"
     # No Apple certificate: this only lets the app start on Apple Silicon.
-    codesign --force --sign - "$files/Syscarta.app"
-    codesign --verify --strict "$files/Syscarta.app"
-    ditto -c -k --keepParent "$files/Syscarta.app" "$output/syscarta-$version-macos.zip"
+    codesign --force --sign - "$files/syscarta.app"
+    codesign --verify --strict "$files/syscarta.app"
+    ditto -c -k --keepParent "$files/syscarta.app" "$output/syscarta-$version-macos.zip"
     ;;
 *)
     echo "Use package.ps1 on Windows." >&2

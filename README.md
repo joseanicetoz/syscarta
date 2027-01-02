@@ -1,7 +1,7 @@
 [![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
 [![release](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml/badge.svg)](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml)
 
-<img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
+<img src="app/assets/icon/icon.png" width="48" height="48" alt="syscarta icon">
 
 # syscarta
 
@@ -51,9 +51,14 @@ dotnet tool install -g vpk --version 1.2.161
 ./package.ps1
 ```
 
-`app/target/installer` then holds `Syscarta-win-Setup.exe`, which installs for one person without
-administrator rights, and `Syscarta-win-Portable.zip`, which needs no install. The installer is not
-signed, so Windows may warn about it. The program does not look for updates; to update, run a newer
+`app/target/installer` then holds:
+
+- `syscarta-win-Setup.exe`, which installs for one person without administrator rights.
+- `syscarta-win.msi`, which asks whether to install for one person or for everyone on the computer.
+  Everyone needs administrator rights.
+- `syscarta-win-Portable.zip`, which needs no install.
+
+The installers are not signed, so Windows may warn about them. The program does not look for updates; to update, run a newer
 installer.
 
 ## Linux and macOS downloads
@@ -79,7 +84,8 @@ git push origin v0.1.0
 ```
 
 GitHub runs the tests, builds the downloads for all three systems and puts them in a draft release. Check the draft,
-then publish it.
+then publish it. The copies that the workflow stored for the release are deleted once the draft has
+them, and after 3 days if it fails. Logs are kept for 7 days, which is a setting of the repository.
 
 The icon is drawn by `app/assets/icon/make_icon.py`.
 
@@ -100,4 +106,4 @@ will be slower.
 ## License
 
 [MIT](LICENSE). The Barlow fonts have [their own license](app/assets/fonts/OFL.txt). No name or
-trademark check has been done for Syscarta.
+trademark check has been done for syscarta.

@@ -12,7 +12,7 @@ use syscarta::scan::{self, ScanSource};
 use syscarta::ui::App;
 
 const USAGE: &str = "\
-Syscarta lists the hardware in this computer. With no file, it opens its window.
+syscarta lists the hardware in this computer. With no file, it opens its window.
 
   --json FILE    save a report as JSON
   --html FILE    save a report as a web page
@@ -94,7 +94,7 @@ fn open_window(demo: bool) -> Result<(), String> {
         ..Default::default()
     };
     eframe::run_native(
-        "Syscarta",
+        "syscarta",
         options,
         Box::new(move |cc| Ok(Box::new(App::new(cc, demo)))),
     )

@@ -1,7 +1,7 @@
 # Pushing a version tag such as v0.1.0 builds the downloads for Windows, Linux
 # and macOS and puts them in a draft release. Nobody else sees the draft until
 # it is published by hand. A pull request that changes how they are made builds
-# them too, without a release.
+# and tries them too, but stores nothing.
 name: release
 on:
   push:
@@ -49,7 +49,30 @@ jobs:
         run: ./package.ps1
       - if: runner.os != 'Windows'
         run: sh package.sh
-      # Unpacked the way a person would get it. Private details are hidden.
+      # Installed or unpacked the way a person would. Private details are hidden.
+      - name: Try the Windows downloads
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 10
+        env:
+          MSYS2_ARG_CONV_EXCL: '*'  # or the switches would be turned into paths
+        run: |
+          cd target/installer
+          test -f syscarta-win-Portable.zip
+          mine="$(cygpath "$LOCALAPPDATA")/syscarta"
+          everyone="$(cygpath "$PROGRAMFILES")/syscarta"
+          ./syscarta-win-Setup.exe --silent
+          "$mine/current/syscarta.exe" --text setup.txt && cat setup.txt
+          "$mine/Update.exe" uninstall --silent
+          sleep 3
+          try_msi() {
+            msiexec /i syscarta-win.msi /qn "${@:2}"
+            "$1/current/syscarta.exe" --text msi.txt && test -s msi.txt && rm msi.txt
+            msiexec /x syscarta-win.msi /qn
+            test ! -e "$1/current/syscarta.exe"
+          }
+          try_msi "$mine" ALLUSERS=2 MSIINSTALLPERUSER=1
+          try_msi "$everyone" ALLUSERS=1
       - name: Try the Linux download
         if: runner.os == 'Linux'
         shell: bash
@@ -61,16 +84,19 @@ jobs:
         shell: bash
         run: |
           ditto -x -k target/installer/*.zip target/try
-          codesign --verify --strict target/try/Syscarta.app
-          lipo -archs target/try/Syscarta.app/Contents/MacOS/syscarta
-          target/try/Syscarta.app/Contents/MacOS/syscarta --text report.txt && cat report.txt
+          codesign --verify --strict target/try/syscarta.app
+          lipo -archs target/try/syscarta.app/Contents/MacOS/syscarta
+          target/try/syscarta.app/Contents/MacOS/syscarta --text report.txt && cat report.txt
       - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
         with:
           name: ${{ runner.os }}
           if-no-files-found: error
+          retention-days: 3  # in case the release fails; otherwise it deletes them
           path: |
-            app/target/installer/Syscarta-win-Setup.exe
-            app/target/installer/Syscarta-win-Portable.zip
+            app/target/installer/syscarta-win-Setup.exe
+            app/target/installer/syscarta-win.msi
+            app/target/installer/syscarta-win-Portable.zip
             app/target/installer/syscarta-*-linux-*.tar.gz
             app/target/installer/syscarta-*-macos.zip
 
@@ -80,6 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write  # to delete the stored files
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -92,4 +119,12 @@ jobs:
           gh release create "$GITHUB_REF_NAME" files/*
           --repo "$GITHUB_REPOSITORY"
           --draft --verify-tag --generate-notes
-          --title "Syscarta $GITHUB_REF_NAME"
+          --title "syscarta $GITHUB_REF_NAME"
+      # The release has them now, and stored files count towards the account's storage.
+      - name: Delete the stored files
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].id' |
+            xargs -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/{}"
