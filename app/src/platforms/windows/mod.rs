@@ -9,7 +9,6 @@ mod network;
 mod os;
 mod storage;
 
-use super::common::probe;
 use crate::facts::*;
 use crate::scan::Probe;
 use serde::de::DeserializeOwned;
@@ -17,21 +16,21 @@ use wmi::{COMLibrary, WMIConnection, WMIError};
 
 pub const BACKEND: &str = "Windows WMI, DXGI and firmware tables";
 
-pub fn probes() -> Vec<Box<dyn Probe>> {
+pub fn probes() -> Vec<Probe> {
     vec![
-        probe(SectionId::Cpu, |_| Facts::Cpu(cpu::read())),
-        probe(
+        Probe::new(SectionId::Cpu, |_| Facts::Cpu(cpu::read())),
+        Probe::new(
             SectionId::Memory,
             |_| Facts::Memory(firmware::read_memory()),
         ),
-        probe(SectionId::Graphics, |_| Facts::Graphics(graphics::read())),
-        probe(SectionId::Storage, |_| Facts::Storage(storage::read())),
-        probe(SectionId::Motherboard, |_| {
+        Probe::new(SectionId::Graphics, |_| Facts::Graphics(graphics::read())),
+        Probe::new(SectionId::Storage, |_| Facts::Storage(storage::read())),
+        Probe::new(SectionId::Motherboard, |_| {
             Facts::Motherboard(firmware::read_board())
         }),
-        probe(SectionId::Network, |_| Facts::Network(network::read())),
-        probe(SectionId::Devices, |_| Facts::Devices(devices::read())),
-        probe(SectionId::Os, |_| Facts::Os(os::read())),
+        Probe::new(SectionId::Network, |_| Facts::Network(network::read())),
+        Probe::new(SectionId::Devices, |_| Facts::Devices(devices::read())),
+        Probe::new(SectionId::Os, |_| Facts::Os(os::read())),
     ]
 }
 

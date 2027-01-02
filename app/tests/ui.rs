@@ -426,6 +426,21 @@ fn share_switches_list_original_and_replacement() {
 }
 
 #[test]
+fn share_calls_a_value_hidden_whatever_its_case() {
+    let mut r = report();
+    let storage = section(&mut r, "storage");
+    let fields = storage.items.iter_mut().flat_map(|i| &mut i.fields);
+    let serial = fields.into_iter().find(|f| f.key == "serial").unwrap();
+    serial.value = Some("workshop-pc".into());
+    let state = (ShareState::default(), r, None);
+    let h = window(1240.0, state, |ui, (state, report, action)| {
+        *action = share::show(ui, state, report);
+    });
+    h.get_by_label_contains("workshop-pc becomes <host-");
+    assert!(h.query_by_label_contains("will be visible").is_none());
+}
+
+#[test]
 fn share_turning_a_switch_off_warns_and_updates_the_preview() {
     let mut h = share_screen();
     h.get_by_label("Hide serial numbers").click();

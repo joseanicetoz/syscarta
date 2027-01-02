@@ -242,7 +242,21 @@ pub fn drives(
         .map(|name| (name.clone(), drive(&block.join(name), name, udev)))
         .collect();
     let real = found.len();
-    for Mounted { device, volume } in mounted {
+    // One device can be mounted in several places, such as `/` and `/home` on
+    // Btrfs. Its space is listed once, or it would be counted again for each.
+    let mut once: Vec<Mounted> = Vec::new();
+    for m in mounted {
+        // Names that are not block devices, such as `overlay`, can repeat.
+        let real_device = !disks_under(&block, &all, &m.device, 0).is_empty();
+        match once.iter_mut().find(|o| o.device == m.device) {
+            Some(same) if real_device => {
+                same.volume.mount += ", ";
+                same.volume.mount += &m.volume.mount;
+            }
+            _ => once.push(m),
+        }
+    }
+    for Mounted { device, volume } in once {
         let mut under = disks_under(&block, &all, &device, 0);
         under.sort();
         under.dedup();
@@ -684,6 +698,22 @@ mod tests {
         assert_eq!(d[0].bus.value().unwrap(), "NVMe");
         assert_eq!(d[0].serial.value().unwrap(), "INVENTED1");
         assert_eq!(mounts(&d[0]), ["/", "/boot/efi"]);
+    }
+
+    #[test]
+    fn a_device_mounted_twice_is_one_volume() {
+        let sys = Sys::new(&NVME);
+        let list = vec![
+            mounted("nvme0n1p2", "/"),
+            mounted("nvme0n1p1", "/boot/efi"),
+            mounted("nvme0n1p2", "/home"),
+            mounted("overlay", "/a"),
+            mounted("overlay", "/b"),
+        ];
+        let f = drives(&sys.0, list, &|_| None);
+        let d = f.drives.value().unwrap();
+        assert_eq!(mounts(&d[0]), ["/, /home", "/boot/efi"]);
+        assert_eq!(mounts(&d[1]), ["/a", "/b"], "not one device");
     }
 
     #[test]

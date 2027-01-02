@@ -1,15 +1,13 @@
 //! Readings that work the same way on every system.
 
 use crate::facts::*;
-use crate::scan::{FnProbe, KnownNames, Probe, ProbeContext};
+use crate::scan::KnownNames;
+#[cfg(any(target_os = "macos", test))]
+use crate::scan::ProbeContext;
 use std::time::Instant;
 use sysinfo::{Components, System, MINIMUM_CPU_UPDATE_INTERVAL};
 
 pub const SYSINFO: &str = "sysinfo";
-
-pub fn probe(id: SectionId, read: fn(&ProbeContext) -> Facts) -> Box<dyn Probe> {
-    Box::new(FnProbe(id, read))
-}
 
 #[cfg(not(target_os = "windows"))]
 pub fn os_facts() -> OsFacts {
@@ -24,72 +22,36 @@ pub fn os_facts() -> OsFacts {
     }
 }
 
-/// Every mounted volume, with the device it is on and what kind that is.
-#[cfg(not(target_os = "windows"))]
-pub fn volumes() -> Vec<(String, sysinfo::DiskKind, Volume)> {
-    let disks = sysinfo::Disks::new_with_refreshed_list();
-    let volume = |disk: &sysinfo::Disk| Volume {
-        mount: disk.mount_point().to_string_lossy().into_owned(),
-        file_system: Reading::found(disk.file_system().to_string_lossy().into_owned(), SYSINFO),
-        total_bytes: Reading::found(disk.total_space(), SYSINFO),
-        free_bytes: Reading::found(disk.available_space(), SYSINFO),
-    };
-    let name = |disk: &sysinfo::Disk| disk.name().to_string_lossy().into_owned();
-    let list = disks.list().iter();
-    list.map(|d| (name(d), d.kind(), volume(d))).collect()
-}
-
-/// Groups mounted volumes under the disk that holds them. What the volumes
-/// cannot tell us about the disk itself stays unsupported.
-#[cfg(target_os = "macos")]
-pub fn storage_facts() -> StorageFacts {
-    use std::collections::BTreeMap;
-    use sysinfo::DiskKind;
-
-    let unread = MissingReason::NotSupported;
-    let mut drives: BTreeMap<String, Drive> = BTreeMap::new();
-    for (device, kind, volume) in volumes() {
-        let name = super::parse::linux::whole_disk(&device).to_string();
-        let drive = drives.entry(name.clone()).or_insert_with(|| Drive {
-            name: Reading::found(name, SYSINFO),
-            media: match kind {
-                DiskKind::SSD => Reading::found("SSD".into(), SYSINFO),
-                DiskKind::HDD => Reading::found("Hard drive".into(), SYSINFO),
-                DiskKind::Unknown(_) => Reading::missing(MissingReason::NotPresent, SYSINFO),
-            },
-            volumes: Reading::found(Vec::new(), SYSINFO),
-            ..Drive::all_missing(unread, SYSINFO)
-        });
-        if let Reading::Found { value, .. } = &mut drive.volumes {
-            value.push(volume);
-        }
-    }
-    StorageFacts {
-        drives: Reading::found(drives.into_values().collect(), SYSINFO),
-    }
-}
-
 /// The account's name and its folder's name, which can differ.
 pub fn known_names() -> KnownNames {
+    KnownNames {
+        computer: System::host_name().filter(|n| !n.is_empty()),
+        users: user_names(|name| std::env::var(name).ok()),
+    }
+}
+
+fn user_names(variable: impl Fn(&str) -> Option<String>) -> Vec<String> {
     // Shared by many computers and found in ordinary sentences.
     const COMMON: [&str; 6] = ["admin", "administrator", "guest", "owner", "root", "user"];
-    let variable = |name| std::env::var(name).ok();
     let folder = variable("USERPROFILE").or_else(|| variable("HOME"));
     let folder = folder
         .as_deref()
         .and_then(|f| std::path::Path::new(f).file_name())
         .map(|f| f.to_string_lossy().into_owned());
-    let mut users: Vec<String> = [variable("USERNAME"), variable("USER"), folder]
-        .into_iter()
-        .flatten()
-        .filter(|u| !COMMON.contains(&u.to_lowercase().as_str()))
-        .collect();
+    let mut users: Vec<String> = [
+        variable("USERNAME"),
+        variable("USER"),
+        // Under sudo the others all say root.
+        variable("SUDO_USER"),
+        folder,
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|u| !COMMON.contains(&u.to_lowercase().as_str()))
+    .collect();
     users.sort();
     users.dedup();
-    KnownNames {
-        computer: System::host_name().filter(|n| !n.is_empty()),
-        users,
-    }
+    users
 }
 
 /// Processor and memory load. Keep one alive between samples, since load is
@@ -217,13 +179,11 @@ pub fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use std::time::Duration;
 
     fn ctx(ms: u64) -> ProbeContext {
         ProbeContext {
             deadline: Instant::now() + Duration::from_millis(ms),
-            cancelled: Arc::default(),
         }
     }
 
@@ -233,6 +193,20 @@ mod tests {
         assert!(is_processor_sensor("k10temp Tctl"));
         assert!(!is_processor_sensor("nvme Composite"));
         assert!(!is_processor_sensor("acpitz"));
+    }
+
+    #[test]
+    fn the_person_behind_sudo_is_known() {
+        let names = user_names(|name| {
+            let value = match name {
+                "USER" | "USERNAME" => "root",
+                "HOME" => "/root",
+                "SUDO_USER" => "jane",
+                _ => return None,
+            };
+            Some(value.into())
+        });
+        assert_eq!(names, ["jane"]);
     }
 
     /// This test program itself: always there, and quick to list its tests.

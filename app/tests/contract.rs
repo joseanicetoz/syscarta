@@ -1,7 +1,7 @@
 //! Runs every probe on this computer. Failures name the field and never its
 //! value, so a log cannot leak anything.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use syscarta::facts::*;
 use syscarta::model::{Section, Unit};
@@ -19,9 +19,8 @@ fn collected() -> &'static Vec<(SectionId, Facts)> {
                     s.spawn(move || {
                         let ctx = ProbeContext {
                             deadline: Instant::now() + Duration::from_secs(20),
-                            cancelled: Arc::default(),
                         };
-                        (p.id(), p.collect(&ctx))
+                        (p.id, (p.collect)(&ctx))
                     })
                 })
                 .collect();

@@ -41,7 +41,6 @@ pub struct PlatformInfo {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Identity {
     pub hostname: String,
-    pub machine_id: Option<String>,
     /// Names of the account in use. Kept only so they can be found and
     /// hidden in other text; never written out.
     #[serde(skip)]

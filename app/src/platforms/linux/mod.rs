@@ -1,6 +1,6 @@
 //! Linux: procfs, sysfs and the firmware table, as a normal user.
 
-use super::common::{os_facts, probe, volumes, SYSINFO};
+use super::common::{os_facts, SYSINFO};
 use super::parse::sysfs::{self, read};
 use super::parse::{linux as parse, smbios};
 use crate::facts::*;
@@ -14,16 +14,16 @@ const DMI: &str = "DMI sysfs";
 const NET: &str = "net sysfs";
 const SYS: &str = "/sys";
 
-pub fn probes() -> Vec<Box<dyn Probe>> {
+pub fn probes() -> Vec<Probe> {
     vec![
-        probe(SectionId::Cpu, cpu),
-        probe(SectionId::Memory, memory),
-        probe(SectionId::Graphics, graphics),
-        probe(SectionId::Storage, storage),
-        probe(SectionId::Motherboard, motherboard),
-        probe(SectionId::Network, network),
-        probe(SectionId::Devices, devices),
-        probe(SectionId::Os, |_| Facts::Os(os_facts())),
+        Probe::new(SectionId::Cpu, cpu),
+        Probe::new(SectionId::Memory, memory),
+        Probe::new(SectionId::Graphics, graphics),
+        Probe::new(SectionId::Storage, storage),
+        Probe::new(SectionId::Motherboard, motherboard),
+        Probe::new(SectionId::Network, network),
+        Probe::new(SectionId::Devices, devices),
+        Probe::new(SectionId::Os, |_| Facts::Os(os_facts())),
     ]
 }
 
@@ -81,13 +81,21 @@ fn graphics(_: &ProbeContext) -> Facts {
 }
 
 fn storage(_: &ProbeContext) -> Facts {
-    let mounted = volumes()
-        .into_iter()
-        .map(|(device, _, volume)| sysfs::Mounted {
-            device: kernel_name(&device, &volume.mount),
-            volume,
-        })
-        .collect();
+    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let mounted = disks.list().iter().map(|disk| {
+        let mount = disk.mount_point().to_string_lossy().into_owned();
+        let file_system = disk.file_system().to_string_lossy().into_owned();
+        sysfs::Mounted {
+            device: kernel_name(&disk.name().to_string_lossy(), &mount),
+            volume: Volume {
+                mount,
+                file_system: Reading::found(file_system, SYSINFO),
+                total_bytes: Reading::found(disk.total_space(), SYSINFO),
+                free_bytes: Reading::found(disk.available_space(), SYSINFO),
+            },
+        }
+    });
+    let mounted = mounted.collect();
     let udev = |device: &str| fs::read_to_string(format!("/run/udev/data/b{device}")).ok();
     Facts::Storage(sysfs::drives(Path::new(SYS), mounted, &udev))
 }
