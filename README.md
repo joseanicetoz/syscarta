@@ -1,4 +1,5 @@
 [![Build status](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joseanicetoz/syscarta/actions/workflows/ci.yml)
+[![release](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml/badge.svg)](https://github.com/joseanicetoz/syscarta/actions/workflows/release.yml)
 
 <img src="app/assets/icon/icon.png" width="48" height="48" alt="Syscarta icon">
 
